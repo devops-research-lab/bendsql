@@ -1,25 +1,18 @@
 name: CI
-
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-
+  push: null
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: check
-      - uses: ./.github/actions/check
-
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup
+      with:
+        cache-key: check
+    - uses: ./.github/actions/check
   build:
     needs: check
     runs-on: ${{ matrix.os }}-latest
@@ -27,114 +20,117 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: ubuntu, arch: x86_64, target: x86_64-unknown-linux-gnu }
-          - { os: macos, arch: aarch64, target: aarch64-apple-darwin }
-          # FIXME: Windows build is broken
-          # - { os: windows, arch: x86_64, target: x86_64-pc-windows-msvc }
+        - os: ubuntu
+          arch: x86_64
+          target: x86_64-unknown-linux-gnu
+        - os: macos
+          arch: aarch64
+          target: aarch64-apple-darwin
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: build
-          target: ${{ matrix.target }}
-      - run: cargo build --target=${{ matrix.target }}
-
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup
+      with:
+        cache-key: build
+        target: ${{ matrix.target }}
+    - run: cargo build --target=${{ matrix.target }}
   build_cross:
     name: build-cross-${{ matrix.target }}
     strategy:
       matrix:
         target:
-          - aarch64-unknown-linux-gnu
-          - aarch64-unknown-linux-musl
+        - aarch64-unknown-linux-gnu
+        - aarch64-unknown-linux-musl
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - name: Setup Cross
-        shell: bash
-        run: |
-          curl -sSfLo /tmp/cross.tar.gz https://github.com/cross-rs/cross/releases/download/v0.2.5/cross-x86_64-unknown-linux-gnu.tar.gz
-          tar -xzf /tmp/cross.tar.gz -C /tmp
-          sudo mv /tmp/cross /usr/local/bin/cross
-      - name: Build
-        shell: bash
-        run: |
-          cross build --target=${{ matrix.target }} --bin=bendsql
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: stable
+        targets: ${{ matrix.target }}
+    - name: Setup Cross
+      shell: bash
+      run: 'curl -sSfLo /tmp/cross.tar.gz https://github.com/cross-rs/cross/releases/download/v0.2.5/cross-x86_64-unknown-linux-gnu.tar.gz
 
+        tar -xzf /tmp/cross.tar.gz -C /tmp
+
+        sudo mv /tmp/cross /usr/local/bin/cross
+
+        '
+    - name: Build
+      shell: bash
+      run: 'cross build --target=${{ matrix.target }} --bin=bendsql
+
+        '
   unit:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: unit
-      - run: cargo test --all-features --lib -- --show-output
-
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup
+      with:
+        cache-key: unit
+    - run: cargo test --all-features --lib -- --show-output
   agent_provider:
     name: agent-provider-mock
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: agent-provider
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Test live Cloud harness safety (no credentials or network)
-        run: python3 -m unittest discover -s cli/tests -p 'test_cloud_webapi_e2e.py' -v
-      - name: Test CLI unit behavior and embedded Databend skill
-        run: cargo test -p bendsql --bin bendsql --all-features
-      - name: Test Cloud token CLI safety (no credentials or Docker)
-        run: cargo test -p bendsql --test cloud_api_token --all-features
-      - name: Build CLI for provider integration
-        run: cargo build -p bendsql --bin bendsql
-      - name: Test Cloud WebAPI HTTPS and authentication isolation (no credentials or Docker)
-        run: python3 cli/tests/cloud_webapi_https.py target/debug/bendsql
-      - name: Test mock OpenAI provider (no credentials, model calls or Docker)
-        run: python3 cli/tests/agent_repl.py target/debug/bendsql --provider-only
-      - name: Test SQL compatibility and AI sharing boundaries (no provider credentials)
-        run: python3 cli/tests/agent_repl.py target/debug/bendsql --privacy-only
-      - name: Test interactive modes and mock CLI/ACP adapters
-        run: python3 cli/tests/agent_repl.py target/debug/bendsql
-
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup
+      with:
+        cache-key: agent-provider
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Test live Cloud harness safety (no credentials or network)
+      run: python3 -m unittest discover -s cli/tests -p 'test_cloud_webapi_e2e.py' -v
+    - name: Test CLI unit behavior and embedded Databend skill
+      run: cargo test -p bendsql --bin bendsql --all-features
+    - name: Test Cloud token CLI safety (no credentials or Docker)
+      run: cargo test -p bendsql --test cloud_api_token --all-features
+    - name: Build CLI for provider integration
+      run: cargo build -p bendsql --bin bendsql
+    - name: Test Cloud WebAPI HTTPS and authentication isolation (no credentials or Docker)
+      run: python3 cli/tests/cloud_webapi_https.py target/debug/bendsql
+    - name: Test mock OpenAI provider (no credentials, model calls or Docker)
+      run: python3 cli/tests/agent_repl.py target/debug/bendsql --provider-only
+    - name: Test SQL compatibility and AI sharing boundaries (no provider credentials)
+      run: python3 cli/tests/agent_repl.py target/debug/bendsql --privacy-only
+    - name: Test interactive modes and mock CLI/ACP adapters
+      run: python3 cli/tests/agent_repl.py target/debug/bendsql
   integration:
     needs: check
     runs-on: ubuntu-latest
     env:
-      COMPOSE_PARALLEL_LIMIT: "1"
+      COMPOSE_PARALLEL_LIMIT: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: integration
-      # - name: Get License from Variable
-      #   run: |
-      #     echo "::add-mask::${{ vars.DATABEND_LICENSE_TRIAL }}"
-      #     echo "QUERY_DATABEND_ENTERPRISE_LICENSE=${{ vars.DATABEND_LICENSE_TRIAL }}" >> $GITHUB_ENV
-      - name: Resolve Databend version
-        id: databend-version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(gh api repos/databendlabs/databend/releases --jq '[.[] | select(.draft | not) | select(.tag_name | endswith("-nightly"))][0].tag_name')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Running integration tests with Databend version: **$version**" >> "$GITHUB_STEP_SUMMARY"
-      - run: make -C tests test-core DATABEND_META_VERSION=${{ steps.databend-version.outputs.version }} DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
-      - run: make -C tests test-driver DATABEND_META_VERSION=${{ steps.databend-version.outputs.version }} DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
-      - run: make -C tests test-bendsql DATABEND_META_VERSION=${{ steps.databend-version.outputs.version }} DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup
+      with:
+        cache-key: integration
+    - name: Resolve Databend version
+      id: databend-version
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: 'version=$(gh api repos/databendlabs/databend/releases --jq ''[.[] | select(.draft | not) |
+        select(.tag_name | endswith("-nightly"))][0].tag_name'')
 
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+        echo "Running integration tests with Databend version: **$version**" >> "$GITHUB_STEP_SUMMARY"
+
+        '
+    - run: make -C tests test-core DATABEND_META_VERSION=${{ steps.databend-version.outputs.version }}
+        DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
+    - run: make -C tests test-driver DATABEND_META_VERSION=${{ steps.databend-version.outputs.version
+        }} DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
+    - run: make -C tests test-bendsql DATABEND_META_VERSION=${{ steps.databend-version.outputs.version
+        }} DATABEND_QUERY_VERSION=${{ steps.databend-version.outputs.version }}
   bindings_python:
     needs: check
     uses: ./.github/workflows/bindings.python.yml
     secrets: inherit
-
   bindings_nodejs:
     needs: check
     uses: ./.github/workflows/bindings.nodejs.yml
